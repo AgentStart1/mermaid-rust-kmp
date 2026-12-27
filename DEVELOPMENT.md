@@ -96,7 +96,7 @@ macOS 桌面构建对两种架构都固定使用 15.0 部署目标。构建向 R
 
 ## Actions 依赖缓存
 
-两个工作流都在安装 Rust stable 后使用 `.github/actions/build-cache`。Swatinem/rust-cache 2.9.2 缓存 Cargo registry/git 依赖和 `mermaid-ffi/target`，按操作系统、runner 架构，以及桌面与 Android/Wasm 目标集合分别设置键。其编译器指纹和 Cargo manifest/lock 哈希进一步隔离工具链和依赖。显式源码哈希覆盖渲染器计时补丁及 JNI 构建配置。通过校验和验证的 renderer 路径补丁，在 action 运行 Cargo metadata 之前准备；生成的 JNI 资源在本地重建，不作为 CI artifacts 恢复。
+两个工作流都在安装 Rust stable 后使用 `.github/actions/build-cache`。Swatinem/rust-cache 2.9.2 缓存 Cargo registry/git 依赖和 `mermaid-ffi/target`，按操作系统、runner 架构，以及桌面与 Android/Wasm 目标集合分别设置键。其编译器指纹和 Cargo manifest/lock 哈希进一步隔离工具链和依赖。缓存键前缀包含 `mermaid-ffi/Cargo.lock` 和 `scripts/build-desktop-jni.py` 的哈希。生成的 JNI 资源在本地重建，不作为 CI artifacts 恢复。
 
 BoltFFI CLI 0.32.0 使用独立的 actions/cache 6.1.0 条目，键包含操作系统、架构和完整 rustc 工具链标识。只缓存隔离的 `runner.temp/boltffi-cli/bin`，不缓存 `~/.cargo/bin` 或 Rust 工具。每次恢复都检查 `boltffi --version`；匹配的二进制跳过 cargo install，缺失或不匹配时按精确锁定版本安装。步骤摘要报告 Rust 和 CLI 是否精确命中缓存。
 

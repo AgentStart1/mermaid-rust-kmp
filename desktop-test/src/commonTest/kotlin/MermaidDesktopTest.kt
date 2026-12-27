@@ -72,6 +72,18 @@ class MermaidDesktopTest {
         val error = assertFailsWith<FfiException> { render(invalidDiagram) }
         assertContains(error.message.orEmpty(), "inactive participant (Bob)")
         assertSvg(render(diagram))
+        for (body in listOf(
+            "participant A\nactivate B\ndeactivate B",
+            "A->>C: hi\nactivate B",
+            "A->>C: hi\nactivate B\ndeactivate B",
+        )) {
+            val missing = assertFailsWith<FfiException> { render("sequenceDiagram\n$body") }
+            assertContains(missing.message.orEmpty(), "Unknown activation target 'B'")
+            assertContains(render("sequenceDiagram\nactivate B\nA->>B: one\ndeactivate B"), "class=\"activation0\"")
+        }
+        val syntax = assertFailsWith<FfiException> { render("sequenceDiagram\nA->>B: ok\nnot valid") }
+        assertContains(syntax.message.orEmpty(), "Diagram parse error (sequence): unexpected")
+        assertSvg(render(diagram))
     }
 
     private fun assertSvg(svg: String) {

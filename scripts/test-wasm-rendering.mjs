@@ -91,6 +91,28 @@ function geometry(svg) {
 for (const render of [api.renderMermaid, api.renderMermaidClassicTheme,
     s => api.renderMermaidWithSpacing(s, 50, 70), s => themed(s, true), s => themed(s, false, custom, [50,70])]) {
     const sequence = body => render("sequenceDiagram\n" + body);
+    // The target must exist in the completed model, even for an unclosed activation.
+    for (const base of ["participant A", "A->>C: hi", "participant A as B"]) {
+        for (const end of ["", "\ndeactivate B"]) {
+            assert.throws(() => sequence(base + "\nactivate B" + end), /Unknown activation target 'B'/);
+            assert.deepEqual(geometry(sequence("A->>B: recovered")).ids, ["A", "B"]);
+        }
+    }
+    assert.throws(() => sequence("participant A\nactivate A\nactivate Missing"), /Unknown activation target 'Missing'/);
+    assert.throws(() => sequence("A->>B: ok\nnot valid"), /Diagram parse error \(sequence\): unexpected/);
+    // Later declarations, messages and explicit creation can all establish B.
+    for (const [body, ids] of [
+        ["actor B as Bob\nparticipant A\nB->>A: test", ["B", "A"]],
+        ["A->>B: one", ["A", "B"]],
+        ["create participant B\nA->>B: hi", ["B", "A"]],
+    ]) {
+        const svg = sequence("activate B\n" + body + "\ndeactivate B");
+        const { ids: actual, ends, messages } = geometry(svg);
+        assert.deepEqual(actual, ids);
+        assert.equal(messages.length, 1);
+        assert.deepEqual(ends.map(([id]) => id), ["B"]);
+        if (body.startsWith("actor ")) assert.match(svg, />Bob</);
+    }
     const inactive = (body, id) => assert.throws(() => sequence(body),
         new RegExp("inactive participant \\(" + id + "\\)"));
     // Mermaid 11.12.2 stops the sender, even when the receiver is active too.

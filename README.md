@@ -123,7 +123,7 @@ sequenceDiagram
 
 - 旧图用 `A-->>-B: done` 停用 B 时，请改为 `A-->>B: done` 后另起一行写 `deactivate B`，并确保 B 已激活。嵌套激活每次只停一层。创建参与者不会自动激活它。
 - 参与者可[隐式声明](https://mermaid.js.org/syntax/sequenceDiagram.html#participants)。即使已声明 Alice 和 Bob，`Alice->>John: Hello` 也会引入 John。旧版依赖未知角色异常发现拼写错误的调用方需自行核对名称。需要固定顺序时请先显式声明发送方，再创建接收方。
-- `activate` 和 `deactivate` 本身不声明参与者。请先声明角色或在消息里使用它。仅声明 A 却单独激活再停用 B 时，参考实现可解析但绘制失败，Merman 可能只画 A。旧版忽略的非法尾句、重复停用会触发严格解析错误。
+- `activate` 和 `deactivate` 本身不声明参与者。激活目标按整张图的角色 ID 检查。仅声明 A 却激活 B 时，即使随后停用 B，也会报 `Unknown activation target 'B'`。可添加 `participant B`，也可以在激活后通过消息、声明或创建语句引入 B。显示别名不能替代激活目标的 ID。旧版忽略的非法尾句、重复停用会触发严格解析错误。
 
 ## 示例应用
 

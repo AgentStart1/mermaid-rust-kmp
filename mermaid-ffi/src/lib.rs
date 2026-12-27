@@ -131,6 +131,29 @@ impl Palette {
     }
 }
 
+// Use Merman's standard typed sequence parser. Check the completed model so an
+// actor introduced by a later message, declaration or creation is already known.
+fn parse_sequence(
+    code: &str,
+    meta: &merman::ParseMetadata,
+) -> merman::Result<merman::RenderSemanticModel> {
+    // Merman's sequence LINETYPE_ACTIVE_START is private.
+    const ACTIVE_START: i32 = 17;
+    let model = merman::diagrams::sequence::parse_sequence_model_for_render(code, meta)?;
+    for message in &model.messages {
+        if message.message_type == ACTIVE_START
+            && let Some(id) = message.from.as_deref()
+            && !model.actors.contains_key(id)
+        {
+            return Err(merman::Error::diagram_parse_fallback(
+                &meta.diagram_type,
+                format!("Unknown activation target '{id}'"),
+            ));
+        }
+    }
+    Ok(merman::RenderSemanticModel::Sequence(model))
+}
+
 fn render(
     input: &str,
     spacing: Option<(f32, f32)>,
@@ -168,6 +191,10 @@ fn render(
     let mut renderer = HeadlessRenderer::new()
         .with_site_config(config)
         .with_strict_parsing();
+    renderer
+        .engine
+        .render_diagram_registry_mut()
+        .insert("sequence", parse_sequence);
     if let Some((ms, offset)) = clock {
         let local = ms
             .checked_add(i64::from(offset) * 60_000)
