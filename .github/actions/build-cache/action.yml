@@ -7,16 +7,13 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Prepare patched renderer for Cargo metadata
-      shell: bash
-      run: python scripts/prepare-renderer.py
     - name: Cache Cargo dependencies and target
       if: github.event_name != 'release'
       id: rust-cache
       uses: Swatinem/rust-cache@63fed3e2fecf6f7b51dc6f043341b79ef82a9ae7 # v2.9.2
       with:
         save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        prefix-key: rust-v1-${{ hashFiles('scripts/prepare-renderer.py', 'templates/renderer/**', 'scripts/build-desktop-jni.py') }}
+        prefix-key: rust-v2-${{ hashFiles('mermaid-ffi/Cargo.lock', 'scripts/build-desktop-jni.py') }}
         workspaces: mermaid-ffi -> target
         cache-bin: false
         shared-key: ${{ runner.os }}-${{ runner.arch }}-${{ inputs.build-key }}

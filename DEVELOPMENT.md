@@ -33,9 +33,9 @@ cd mermaid-ffi/dist/kotlin-multiplatform
 ./gradlew build -Pversion=0.0.0-local -Pgroup=io.github.storytellerf
 ```
 
-`patch-ffi.sh [npm-version]` 添加发布和 Wasm 集成。不传版本时，使用本地生成的 npm 包。桌面测试调用全部三个公开函数，并断言 SVG 输出和节点标签。原生库从随包提供的 `native/<host>` 资源加载，无需配置 java.library.path。
+`patch-ffi.sh [npm-version]` 添加发布和 Wasm 集成。不传版本时，使用本地生成的 npm 包。桌面测试调用三个旧入口和两个主题入口，并断言 SVG 输出和节点标签。原生库从随包提供的 `native/<host>` 资源加载，无需配置 java.library.path。
 
-`ci.yml` 和 `publish.yml` 共用[桌面构建](.github/workflows/build.yml)和 [Android/Wasm 绑定生成](.github/actions/build-bindings/action.yml)。PR 在四个桌面宿主上执行 JNI 和 Kotlin 渲染测试，同时构建 Android/Wasm。main 推送保留 Linux 桌面和 Android/Wasm 两项检查并上传 Linux 原生资源。发布时从标签重新构建四个桌面目标，不运行 CI 测试，不读写 Actions 缓存。npm 发布作业仍位于 `publish.yml`。
+`ci.yml` 和 `publish.yml` 共用[桌面构建](.github/workflows/build.yml)和 [Android/Wasm 绑定生成](.github/actions/build-bindings/action.yml)。PR 在四个桌面宿主上使用本地 JNI 库执行五个渲染 API 的 Kotlin 测试，同时构建 Android/Wasm。main 推送保留 Linux 桌面和 Android/Wasm 两项检查并上传 Linux 原生资源。发布时从标签重新构建四个桌面目标，不运行 CI 测试，不读写 Actions 缓存。npm 发布作业仍位于 `publish.yml`。
 
 `scripts/check-desktop-package.py <jar>` 验证完整的四平台发布 JAR，CI 的单平台 JAR 由各宿主上的渲染测试验证。
 
@@ -68,11 +68,23 @@ Maven Central 使用独立认证。其当前官方 Portal API 文档使用 Porta
 
 参考：[npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)、[npm 信任前置要求](https://docs.npmjs.com/cli/v11/commands/npm-trust/)、[Central Portal API 认证](https://central.sonatype.org/publish/publish-portal-api/)。
 
-## 渲染器 Wasm 计时补丁
+## 渲染器与 Wasm 验证
 
-crates.io 的 renderer 0.3.1 在布局期间调用 std::time::Instant，会在裸 wasm32-unknown-unknown 上 panic。`scripts/prepare-renderer.py` 将准确的 0.3.1 crate 暂存到被忽略的 `build/renderer`，核验其原始 crates.io 校验和，再将三处时钟导入替换为 `templates/renderer/time.rs`。原生构建仍使用 std::time::Instant；Wasm 诊断耗时为零。布局和渲染逻辑不变。这样可避免 BoltFFI 裸 Wasm 引入 wasm-bindgen 时钟导入。`generate-kmp.py` 自动准备打过补丁的依赖。干净检出中直接运行 Cargo 前，先执行 `python scripts/prepare-renderer.py`。渲染器的[上游计时修复](https://github.com/1jehuang/mermaid-rs-renderer/pull/155) 尚未合并；有合适发布版本后移除本地补丁。
+`mermaid-ffi/Cargo.lock` 将 Merman、manatee、dugong、dugong-graphlib 锁在 0.8.0-alpha.3。原生使用默认特性和 render。裸 Wasm 只启用 core-full 和 render，避免 core-host 引入 wasm-bindgen 导入。无需暂存渲染器或修改计时代码。升级依赖时检查实际发行包的导入、大小以及浏览器冷启动。
 
-BoltFFI 0.32.0 在 npm 文件清单中包含生成的 Node 绑定。运行时版本固定在 boltffi.toml 和 Kotlin/Wasm 依赖中。`scripts/build-wasm.py` 在打包前安装匹配的本地 TypeScript、Node 类型和运行时依赖：0.32 会在暂存目录严格验证 TypeScript。CI 使用 `node scripts/test-wasm-rendering.mjs`，在流程图和时序图上测试全部三个 API。
+```sh
+cargo test --manifest-path mermaid-ffi/Cargo.toml --locked --release
+npm install --prefix mermaid-ffi/dist/wasm/pkg --ignore-scripts
+node scripts/test-wasm-rendering.mjs
+```
+
+`scripts/build-wasm.py` 将 `templates/wasm/render.js` 接入 BoltFFI 的三个 npm 加载入口。在浏览器中，验证 Kotlin/Wasm 宿主对同一模块两次并发等待只产生一个 Rust Wasm 请求。检查延迟响应、404 和损坏二进制的早调及后续错误，再用成功加载的模块验证两类图、切换配色和错误恢复。使用本地 npm 依赖时，确认浏览器实际加载的 Rust Wasm 与包内 SHA-256 相同。
+
+每次 Wasm 渲染从同一个 JS Date 取得时间和当地 UTC 偏移，用于缺年日期及甘特图今日线。固定偏移无法模拟跨夏令时的时区变化。回归时覆盖完整日期、缺年、跨年、关闭今日线和 gitGraph 自动 ID。Wasm 自动 ID 可重复，宿主应按图隔离。时序图原文直接交给 Merman 严格解析，错误直接向上传递。对照 Mermaid 11.12.2 的 `mermaid.mermaidAPI.getDiagramFromText` 与 `mermaid.render` 分别核对解析事件和 SVG。以发送方、结束所在消息和激活框归属为准，跨引擎不比较绝对坐标。
+
+若本地同版本的 `file:` 目录依赖仍指向旧二进制，可在重新生成 KMP 后用 `npm pack` 把包打到新目录，再运行 `./patch-ffi.sh "file:/absolute/path/to/package.tgz"`。生成目录中旧 Yarn 锁与当前依赖不一致时，先运行 `kotlinWasmUpgradeYarnLock`。再次验证实际分发的 Wasm 哈希。
+
+BoltFFI 0.32.0 在 npm 文件清单中包含生成的 Node 绑定。运行时版本固定在 boltffi.toml 和 Kotlin/Wasm 依赖中。`scripts/build-wasm.py` 在打包前安装匹配的本地 TypeScript、Node 类型和运行时依赖：0.32 会在暂存目录严格验证 TypeScript。CI 使用 `node scripts/test-wasm-rendering.mjs`，验证旧入口、主题、时序图激活终点和日期。
 
 `scripts/install-binaryen.py` 下载官方 Binaryen 133 并核验发布 SHA-256。CI 自动将其 bin 目录加入 PATH。crates.io 的 wasm-opt 0.116 不识别 BoltFFI 0.32.0 的 --enable-bulk-memory-opt。
 
@@ -84,7 +96,7 @@ macOS 桌面构建对两种架构都固定使用 15.0 部署目标。构建向 R
 
 ## Actions 依赖缓存
 
-两个工作流都在安装 Rust stable 后使用 `.github/actions/build-cache`。Swatinem/rust-cache 2.9.2 缓存 Cargo registry/git 依赖和 `mermaid-ffi/target`，按操作系统、runner 架构，以及桌面与 Android/Wasm 目标集合分别设置键。其编译器指纹和 Cargo manifest/lock 哈希进一步隔离工具链和依赖。显式源码哈希覆盖渲染器计时补丁及 JNI 构建配置。通过校验和验证的 renderer 路径补丁，在 action 运行 Cargo metadata 之前准备；每次重新生成 JNI 资源。发布只合并同一次运行的四份原生资源。
+两个工作流都在安装 Rust stable 后使用 `.github/actions/build-cache`。Swatinem/rust-cache 2.9.2 缓存 Cargo registry/git 依赖和 `mermaid-ffi/target`，按操作系统、runner 架构，以及桌面与 Android/Wasm 目标集合分别设置键。其编译器指纹和 Cargo manifest/lock 哈希进一步隔离工具链和依赖。缓存键前缀包含 `mermaid-ffi/Cargo.lock` 和 `scripts/build-desktop-jni.py` 的哈希。每次重新生成 JNI 资源。发布只合并同一次运行的四份原生资源。
 
 BoltFFI CLI 0.32.0 使用独立的 actions/cache 6.1.0 条目，键包含操作系统、架构和完整 rustc 工具链标识。只缓存隔离的 `runner.temp/boltffi-cli/bin`，不缓存 `~/.cargo/bin` 或 Rust 工具。每次恢复都检查 `boltffi --version`；匹配的二进制跳过 cargo install，缺失或不匹配时按精确锁定版本安装。步骤摘要报告 Rust 和 CLI 是否精确命中缓存。
 

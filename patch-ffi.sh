@@ -73,7 +73,7 @@ mavenPublishing {
 
     pom {
         name.set("mermaid-ffi-kmp")
-        description.set("Kotlin Multiplatform bindings for mermaid-rs-renderer via BoltFFI")
+        description.set("Kotlin Multiplatform bindings for Merman via BoltFFI")
         url.set("https://github.com/storytellerF/mermaid-rust-kmp")
         licenses {
             license {
@@ -107,7 +107,14 @@ if [ -d "$WASM_PKG_DIR" ]; then
 
 package com.storyteller_f.mermaid_kmp.wasm
 
-import kotlin.js.ExperimentalWasmJsInterop
+import kotlin.js.*
+
+external val initialized: Promise<JsAny?>
+
+external fun renderConfigured(
+    input: String, spaced: Boolean, nodeSpacing: Float, rankSpacing: Float, dark: Boolean,
+    background: String, text: String, fill: String, border: String, line: String,
+): String
 
 external fun renderMermaid(input: String): String
 
@@ -117,8 +124,13 @@ external fun renderMermaidClassicTheme(input: String): String
 KOTLIN
 
     cat > "$WASM_SRC_DIR/MermaidFfiWasmJsActual.kt" <<'KOTLIN'
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package com.storyteller_f.mermaid_kmp
 
+import kotlinx.coroutines.await
+import com.storyteller_f.mermaid_kmp.wasm.initialized
+import com.storyteller_f.mermaid_kmp.wasm.renderConfigured as wasmRenderConfigured
 import com.storyteller_f.mermaid_kmp.wasm.renderMermaid as wasmRenderMermaid
 import com.storyteller_f.mermaid_kmp.wasm.renderMermaidWithSpacing as wasmRenderMermaidWithSpacing
 import com.storyteller_f.mermaid_kmp.wasm.renderMermaidClassicTheme as wasmRenderMermaidClassicTheme
@@ -131,6 +143,19 @@ actual fun renderMermaidWithSpacing(input: String, nodeSpacing: Float, rankSpaci
 
 actual fun renderMermaidClassicTheme(input: String): String =
     wasmRenderMermaidClassicTheme(input)
+
+/** Wait for the npm module shared by every synchronous render entry point. */
+suspend fun awaitMermaidReady() {
+    initialized.await<JsAny?>()
+}
+
+internal actual fun renderConfigured(
+    input: String, spaced: Boolean, nodeSpacing: Float, rankSpacing: Float, theme: MermaidTheme,
+): String = wasmRenderConfigured(
+    input, spaced, nodeSpacing, rankSpacing, theme.preset == MermaidPreset.Dark,
+    theme.background.orEmpty(), theme.text.orEmpty(), theme.fill.orEmpty(),
+    theme.border.orEmpty(), theme.line.orEmpty(),
+)
 KOTLIN
 
     echo "wasmJs sources created."
