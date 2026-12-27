@@ -1,4 +1,4 @@
-name: Cache Rust builds and BoltFFI CLI
+name: Prepare Rust and BoltFFI CLI
 description: Restore host-specific Cargo dependencies and a version-checked isolated CLI
 inputs:
   build-key:
@@ -11,14 +11,17 @@ runs:
       shell: bash
       run: python scripts/prepare-renderer.py
     - name: Cache Cargo dependencies and target
+      if: github.event_name != 'release'
       id: rust-cache
       uses: Swatinem/rust-cache@63fed3e2fecf6f7b51dc6f043341b79ef82a9ae7 # v2.9.2
       with:
+        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         prefix-key: rust-v1-${{ hashFiles('scripts/prepare-renderer.py', 'templates/renderer/**', 'scripts/build-desktop-jni.py') }}
         workspaces: mermaid-ffi -> target
         cache-bin: false
         shared-key: ${{ runner.os }}-${{ runner.arch }}-${{ inputs.build-key }}
     - name: Identify CLI toolchain
+      if: github.event_name != 'release'
       id: toolchain
       shell: python
       run: |
@@ -26,9 +29,10 @@ runs:
         identity = subprocess.check_output(['rustc', '-vV'])
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('hash=' + hashlib.sha256(identity).hexdigest() + '\n')
-    - name: Cache isolated BoltFFI CLI
+    - name: Restore isolated BoltFFI CLI
+      if: github.event_name != 'release'
       id: cli-cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/boltffi-cli/bin
         key: boltffi-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.hash }}-0.32.0
@@ -53,7 +57,14 @@ runs:
                 raise RuntimeError('Installed BoltFFI CLI did not report version 0.32.0')
         with open(os.environ['GITHUB_PATH'], 'a') as output:
             output.write(str(root / 'bin') + '\n')
+    - name: Save verified BoltFFI CLI
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cli-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/boltffi-cli/bin
+        key: ${{ steps.cli-cache.outputs.cache-primary-key }}
     - name: Report cache results
+      if: github.event_name != 'release'
       shell: bash
       env:
         RUST_HIT: ${{ steps.rust-cache.outputs.cache-hit }}

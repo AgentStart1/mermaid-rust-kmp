@@ -1,0 +1,48 @@
+name: Build Android and Wasm bindings
+description: Prepare the toolchains and generate the Android, Kotlin and Wasm packages.
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android,wasm32-unknown-unknown
+
+    - name: Prepare Rust and binding generator
+      uses: ./.github/actions/build-cache
+      with:
+        build-key: android-wasm
+
+    - name: Restore npm downloads
+      if: github.event_name != 'release'
+      id: npm-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: npm-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('scripts/build-wasm.py', 'mermaid-ffi/boltffi.toml', 'patch-ffi.sh', 'templates/kmp/**') }}
+        restore-keys: |
+          npm-v1-${{ runner.os }}-${{ runner.arch }}-node22-
+
+    - name: Install clang and Binaryen
+      shell: bash
+      run: |
+        sudo apt-get update && sudo apt-get install -y clang
+        python scripts/install-binaryen.py
+
+    - name: Build native libraries and generate bindings
+      working-directory: mermaid-ffi
+      shell: bash
+      run: |
+        python ../scripts/generate-kmp.py
+        boltffi pack android --release --deny-skipped
+        if [[ "$GITHUB_EVENT_NAME" != release ]]; then
+          python ../scripts/build-desktop-jni.py
+        fi
+        python ../scripts/build-wasm.py
+
+    - name: Save npm downloads
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: ${{ steps.npm-cache.outputs.cache-primary-key }}

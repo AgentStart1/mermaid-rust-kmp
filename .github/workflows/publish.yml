@@ -14,43 +14,7 @@ env:
 jobs:
   desktop-native:
     if: startsWith(github.event.release.tag_name, 'v')
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            host: linux-x86_64
-          - runner: windows-latest
-            host: windows-x86_64
-          - runner: macos-15-intel
-            host: darwin-x86_64
-          - runner: macos-15
-            host: darwin-aarch64
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          java-version: '21'
-          distribution: temurin
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Linux compiler
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang
-      - name: Cache Rust and binding generator
-        uses: ./.github/actions/build-cache
-        with:
-          build-key: desktop-${{ matrix.host }}
-      - name: Build desktop JNI library
-        run: python scripts/build-desktop-jni.py
-      - uses: actions/upload-artifact@v7
-        with:
-          name: desktop-${{ matrix.host }}
-          path: mermaid-ffi/dist/kotlin-multiplatform/src/jvmMain/resources/native/
-          if-no-files-found: error
+    uses: ./.github/workflows/build.yml
 
   publish:
     needs: desktop-native
@@ -86,40 +50,12 @@ jobs:
           node --version
           npm --version
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android,wasm32-unknown-unknown
-
-      - name: Cache Rust and binding generator
-        uses: ./.github/actions/build-cache
-        with:
-          build-key: android-wasm
-
-      - name: Cache npm downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.npm
-          key: npm-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('scripts/build-wasm.py', 'mermaid-ffi/boltffi.toml', 'patch-ffi.sh', 'templates/kmp/**') }}
-          restore-keys: |
-            npm-v1-${{ runner.os }}-${{ runner.arch }}-node22-
-
-      - name: Install clang and Binaryen
-        run: |
-          sudo apt-get update && sudo apt-get install -y clang
-          python scripts/install-binaryen.py
-
       - name: Extract version from tag
         run: |
           VERSION="${RELEASE_TAG#v}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Build native libraries and generate bindings
-        working-directory: mermaid-ffi
-        run: |
-          python ../scripts/generate-kmp.py
-          boltffi pack android --release --deny-skipped
-          python ../scripts/build-wasm.py
+      - uses: ./.github/actions/build-bindings
 
       - name: Merge desktop build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -134,9 +70,8 @@ jobs:
       - name: Set up Gradle and dependency cache
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
+          cache-disabled: true
           cache-provider: enhanced
-          # PR merge refs and release tags need writable caches too.
-          cache-read-only: false
 
       - name: Set npm package version and publish
         working-directory: mermaid-ffi/dist/wasm/pkg
