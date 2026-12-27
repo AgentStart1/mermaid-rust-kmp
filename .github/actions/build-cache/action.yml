@@ -8,7 +8,6 @@ runs:
   using: composite
   steps:
     - name: Cache Cargo dependencies and target
-      if: github.event_name != 'release'
       id: rust-cache
       uses: Swatinem/rust-cache@63fed3e2fecf6f7b51dc6f043341b79ef82a9ae7 # v2.9.2
       with:
@@ -18,7 +17,6 @@ runs:
         cache-bin: false
         shared-key: ${{ runner.os }}-${{ runner.arch }}-${{ inputs.build-key }}
     - name: Identify CLI toolchain
-      if: github.event_name != 'release'
       id: toolchain
       shell: python
       run: |
@@ -27,7 +25,6 @@ runs:
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('hash=' + hashlib.sha256(identity).hexdigest() + '\n')
     - name: Restore isolated BoltFFI CLI
-      if: github.event_name != 'release'
       id: cli-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -61,7 +58,6 @@ runs:
         path: ${{ runner.temp }}/boltffi-cli/bin
         key: ${{ steps.cli-cache.outputs.cache-primary-key }}
     - name: Report cache results
-      if: github.event_name != 'release'
       shell: bash
       env:
         RUST_HIT: ${{ steps.rust-cache.outputs.cache-hit }}

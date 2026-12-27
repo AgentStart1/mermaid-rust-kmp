@@ -35,7 +35,7 @@ cd mermaid-ffi/dist/kotlin-multiplatform
 
 `patch-ffi.sh [npm-version]` 添加发布和 Wasm 集成。不传版本时，使用本地生成的 npm 包。桌面测试调用三个旧入口和两个主题入口，并断言 SVG 输出和节点标签。原生库从随包提供的 `native/<host>` 资源加载，无需配置 java.library.path。
 
-`ci.yml` 和 `publish.yml` 共用[桌面构建](.github/workflows/build.yml)和 [Android/Wasm 绑定生成](.github/actions/build-bindings/action.yml)。PR 在四个桌面宿主上使用本地 JNI 库执行五个渲染 API 的 Kotlin 测试，同时构建 Android/Wasm。main 推送保留 Linux 桌面和 Android/Wasm 两项检查并上传 Linux 原生资源。发布时从标签重新构建四个桌面目标，不运行 CI 测试，不读写 Actions 缓存。npm 发布作业仍位于 `publish.yml`。
+`ci.yml` 和 `publish.yml` 共用[桌面构建](.github/workflows/build.yml)和 [Android/Wasm 绑定生成](.github/actions/build-bindings/action.yml)。PR 在四个桌面宿主上使用本地 JNI 库执行五个渲染 API 的 Kotlin 测试，同时构建 Android/Wasm。main 推送保留 Linux 桌面和 Android/Wasm 两项检查并上传 Linux 原生资源。发布时从标签重新构建四个桌面目标，只读恢复依赖缓存，不重复运行 CI 测试。npm 发布作业仍位于 `publish.yml`。
 
 `scripts/check-desktop-package.py <jar>` 验证完整的四平台发布 JAR，CI 的单平台 JAR 由各宿主上的渲染测试验证。
 
@@ -100,9 +100,9 @@ macOS 桌面构建对两种架构都固定使用 15.0 部署目标。构建向 R
 
 BoltFFI CLI 0.32.0 使用独立的 actions/cache 6.1.0 条目，键包含操作系统、架构和完整 rustc 工具链标识。只缓存隔离的 `runner.temp/boltffi-cli/bin`，不缓存 `~/.cargo/bin` 或 Rust 工具。每次恢复都检查 `boltffi --version`；匹配的二进制跳过 cargo install，缺失或不匹配时按精确锁定版本安装。步骤摘要报告 Rust 和 CLI 是否精确命中缓存。
 
-Gradle User Home、依赖、Wrapper 分发包和本地构建状态只使用 `gradle/actions/setup-gradle` 及其增强缓存提供方。setup-java 提供 JDK 21，不启用缓存。Setup 在生成项目和补丁准备好之后、首次 Gradle 调用之前运行；自动 Wrapper 验证检查可用的 Wrapper JAR。Action 不安装 Gradle 版本：桌面测试和生成的 KMP 构建各自保留自己的 Wrapper。状态键包含操作系统、作业、工作流／矩阵和提交，分开四个桌面宿主（包括两种 macOS 架构）与 Android/Wasm 作业。它恢复最接近的可用状态，并对共享依赖去重。只有 main 推送写入缓存，PR 只读恢复，发布关闭缓存。Post-action 在清理和保存前停止 Gradle daemon，Windows 也如此，因此不需要单独 `--stop`。不要再为 Gradle User Home 添加 setup-java 缓存或 actions/cache 条目。恢复和保存细节记录在 action 日志与作业摘要中。
+Gradle User Home、依赖、Wrapper 分发包和本地构建状态只使用 `gradle/actions/setup-gradle` 及其增强缓存提供方。setup-java 提供 JDK 21，不启用缓存。Setup 在生成项目和补丁准备好之后、首次 Gradle 调用之前运行；自动 Wrapper 验证检查可用的 Wrapper JAR。Action 不安装 Gradle 版本：桌面测试和生成的 KMP 构建各自保留自己的 Wrapper。状态键包含操作系统、作业、工作流／矩阵和提交，分开四个桌面宿主（包括两种 macOS 架构）与 Android/Wasm 作业。它恢复最接近的可用状态，并对共享依赖去重。只有 main 推送写入缓存，PR 和发布只读恢复。Post-action 在清理和保存前停止 Gradle daemon，Windows 也如此，因此不需要单独 `--stop`。不要再为 Gradle User Home 添加 setup-java 缓存或 actions/cache 条目。恢复和保存细节记录在 action 日志与作业摘要中。
 
-Android/Wasm 和发布使用 Node 22，CI 仅缓存 npm 的 `~/.npm` 下载缓存。仓库不提交 npm lockfile：Wasm 暂存安装在 `scripts/build-wasm.py` 中固定工具和运行时版本，其包为生成内容。缓存键对该脚本、BoltFFI 配置、补丁脚本和 KMP 模板计算哈希；同平台 Node 22 的回退键复用已验证下载。每次运行仍解析并验证依赖；不缓存 node_modules 和生成包。setup-node 自动包管理器缓存被关闭，避免提供方重叠。仅在 main 推送保存下载缓存，PR 只读恢复，发布跳过恢复和保存。
+Android/Wasm 和发布使用 Node 22，仅缓存 npm 的 `~/.npm` 下载缓存。仓库不提交 npm lockfile：Wasm 暂存安装在 `scripts/build-wasm.py` 中固定工具和运行时版本，其包为生成内容。缓存键对该脚本、BoltFFI 配置、补丁脚本和 KMP 模板计算哈希；同平台 Node 22 的回退键复用已验证下载。每次运行仍解析并验证依赖；不缓存 node_modules 和生成包。setup-node 自动包管理器缓存被关闭，避免提供方重叠。仅在 main 推送保存下载缓存，PR 和发布只读恢复。
 
 ### 验证 main 缓存基线
 
