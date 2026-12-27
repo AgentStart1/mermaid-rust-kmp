@@ -1,6 +1,6 @@
 # mermaid-rust-kmp
 
-`mermaid-rust-kmp` 为 [mermaid-rs-renderer](https://crates.io/crates/mermaid-rs-renderer) 提供 Kotlin Multiplatform 绑定。在 Android 和 JVM 上通过 Rust 原生库，在 Kotlin/Wasm 上通过 WebAssembly，将 Mermaid 文本渲染为 SVG 字符串。
+`mermaid-rust-kmp` 为 [Merman](https://crates.io/crates/merman) 提供 Kotlin Multiplatform 绑定。在 Android 和 JVM 上通过 Rust 原生库，在 Kotlin/Wasm 上通过 WebAssembly，将 Mermaid 文本渲染为 SVG 字符串。
 
 ## 支持的平台
 
@@ -64,13 +64,66 @@ val svg = renderMermaid(
 )
 ```
 
-可用 API：
+### 主题与间距
 
-- `renderMermaid(input)`：使用默认选项渲染。
-- `renderMermaidWithSpacing(input, nodeSpacing, rankSpacing)`：调整节点间距和层级间距。
-- `renderMermaidClassicTheme(input)`：使用 Mermaid 默认的 classic 主题渲染。
+以下接口对应本分支源码，使用已发布依赖时请核对版本。旧入口 `renderMermaid(input)`、`renderMermaidClassicTheme(input)` 和 `renderMermaidWithSpacing(input, nodeSpacing, rankSpacing)` 固定使用 Light。需要跟随宿主界面时，每次配色变化后重新渲染。
 
-从 0.0.1-alpha6 起，三个函数都会将底层渲染器返回的错误作为异常抛出。在 UI 或服务边界捕获异常，并向用户提供有帮助的错误信息。
+```kotlin
+import com.storyteller_f.mermaid_kmp.*
+
+fun renderForHost(source: String, dark: Boolean): String {
+    val preset = if (dark) MermaidTheme.Dark else MermaidTheme.Light
+    val theme = preset.copy(background = "transparent", line = if (dark) "#93C5FD" else "#1D4ED8")
+    return renderMermaidWithSpacingAndTheme(source, 80f, 130f, theme)
+}
+
+fun renderDark(source: String) = renderMermaidWithTheme(source, MermaidTheme.Dark)
+```
+
+`MermaidTheme()` 与 `MermaidTheme.Light` 等价。五个颜色字段均可单独设置为 `#RRGGBB`，传 `null` 恢复所选预设。以下范围适用于标准流程图和时序图。
+
+| 字段 | 作用 |
+| --- | --- |
+| `background` | 根画布，Light 默认白色，Dark 默认 `#111827`。也接受 `"transparent"` |
+| `text` | 节点、边标签、参与者和消息文字 |
+| `fill` | 节点和参与者填充 |
+| `border` | 节点和参与者边框 |
+| `line` | 连线、生命线、消息线及标准箭头 |
+
+主题及显式传入的流程图同层节点间距、层级间距优先于图内配置，支持零间距。局部 `style`、`linkStyle` 仍可强调节点或连线。流程图边标签用实色画布局部遮线，透明时用节点填充或预设填充。请按实际宿主底色选择可读的文字和线色。
+
+### Wasm 首次加载与显示
+
+在 `wasmJsMain` 的挂起函数中等待一次，再使用任一同步入口。并发等待共享同一 npm 模块。提前调用会报告未就绪，下载或编译失败会传递原始错误。
+
+```kotlin
+import com.storyteller_f.mermaid_kmp.*
+
+suspend fun firstSvg(source: String): String {
+    awaitMermaidReady()
+    return renderMermaidWithTheme(source, MermaidTheme.Light)
+}
+```
+
+同一 DOM 直接内联多张 SVG 会因样式和内部 ID 重复而串色或误引箭头。可信 SVG 请每图使用独立 ShadowRoot 或独立文档。显示外部输入前请按宿主安全要求处理 SVG。Android 和 JVM 返回 SVG 字符串，显示效果取决于解码器对 CSS、`foreignObject` 和透明背景的支持。
+
+所有入口都会抛出渲染错误。Android/JVM 使用 `FfiException`，Wasm 保留 JavaScript 异常。请在 UI 或服务边界捕获并显示错误。
+
+### 从旧版时序图迁移
+
+按 [Mermaid 时序图文档](https://mermaid.js.org/syntax/sequenceDiagram.html#activations) 和 [Mermaid 11.12.2](https://www.npmjs.com/package/mermaid/v/11.12.2) 的行为，`+` 激活接收方，`-` 停用发送方。以下两条消息已经配对，末尾再写 `deactivate B` 会报 B 未激活。
+
+```mermaid
+sequenceDiagram
+    participant A
+    participant B
+    A->>+B: request
+    B-->>-A: reply
+```
+
+- 旧图用 `A-->>-B: done` 停用 B 时，请改为 `A-->>B: done` 后另起一行写 `deactivate B`，并确保 B 已激活。嵌套激活每次只停一层。创建参与者不会自动激活它。
+- 参与者可[隐式声明](https://mermaid.js.org/syntax/sequenceDiagram.html#participants)。即使已声明 Alice 和 Bob，`Alice->>John: Hello` 也会引入 John。旧版依赖未知角色异常发现拼写错误的调用方需自行核对名称。需要固定顺序时请先显式声明发送方，再创建接收方。
+- `activate` 和 `deactivate` 本身不声明参与者。请先声明角色或在消息里使用它。仅声明 A 却单独激活再停用 B 时，参考实现可解析但绘制失败，Merman 可能只画 A。旧版忽略的非法尾句、重复停用会触发严格解析错误。
 
 ## 示例应用
 
