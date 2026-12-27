@@ -43,3 +43,39 @@ expect fun renderMermaid(input: String): String
 expect fun renderMermaidWithSpacing(input: String, nodeSpacing: Float, rankSpacing: Float): String
 
 expect fun renderMermaidClassicTheme(input: String): String
+
+enum class MermaidPreset { Light, Dark }
+
+/** Null colors inherit the preset. Only the background can also be "transparent". */
+data class MermaidTheme(
+    val preset: MermaidPreset = MermaidPreset.Light,
+    val background: String? = null,
+    val text: String? = null,
+    val fill: String? = null,
+    val border: String? = null,
+    val line: String? = null,
+) {
+    init {
+        val rgb = Regex("#[0-9a-fA-F]{6}")
+        require(background == null || background == "transparent" || rgb.matches(background)) {
+            "Expected #RRGGBB or transparent background"
+        }
+        require(listOfNotNull(text, fill, border, line).all(rgb::matches)) { "Expected #RRGGBB color" }
+    }
+
+    companion object {
+        val Light = MermaidTheme()
+        val Dark = MermaidTheme(MermaidPreset.Dark)
+    }
+}
+
+fun renderMermaidWithTheme(input: String, theme: MermaidTheme): String =
+    renderConfigured(input, false, 0f, 0f, theme)
+
+fun renderMermaidWithSpacingAndTheme(
+    input: String, nodeSpacing: Float, rankSpacing: Float, theme: MermaidTheme,
+): String = renderConfigured(input, true, nodeSpacing, rankSpacing, theme)
+
+internal expect fun renderConfigured(
+    input: String, spaced: Boolean, nodeSpacing: Float, rankSpacing: Float, theme: MermaidTheme,
+): String

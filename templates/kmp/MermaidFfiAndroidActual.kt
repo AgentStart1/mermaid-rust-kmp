@@ -27,3 +27,15 @@ actual fun renderMermaidClassicTheme(input: String): String {
         throw err.toBoltFfiCommon()
     }
 }
+
+internal actual fun renderConfigured(
+    input: String, spaced: Boolean, nodeSpacing: Float, rankSpacing: Float, theme: MermaidTheme,
+): String = try {
+    com.storyteller_f.mermaid_kmp.jvm.renderMermaidConfigured(
+        input, spaced, nodeSpacing, rankSpacing, theme.preset == MermaidPreset.Dark,
+        theme.background.orEmpty(), theme.text.orEmpty(), theme.fill.orEmpty(),
+        theme.border.orEmpty(), theme.line.orEmpty(), 0.0, 0,
+    )
+} catch (err: com.storyteller_f.mermaid_kmp.jvm.FfiException) {
+    throw err.toBoltFfiCommon()
+}
