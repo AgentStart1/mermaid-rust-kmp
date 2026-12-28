@@ -2,31 +2,9 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - 'mermaid-ffi/**'
-      - 'patch-ffi.sh'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/build.yml'
-      - '.github/workflows/publish.yml'
-      - '.github/actions/**'
-      - 'scripts/**'
-      - 'desktop-test/**'
-      - 'templates/**'
+    branches: [main]
   pull_request:
-    branches:
-      - main
-    paths:
-      - 'mermaid-ffi/**'
-      - 'patch-ffi.sh'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/build.yml'
-      - '.github/workflows/publish.yml'
-      - '.github/actions/**'
-      - 'scripts/**'
-      - 'desktop-test/**'
-      - 'templates/**'
+    branches: [main]
 
 permissions:
   contents: read
